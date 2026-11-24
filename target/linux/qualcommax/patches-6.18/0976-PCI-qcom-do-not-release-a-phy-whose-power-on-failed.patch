@@ -80,8 +80,17 @@ Signed-off-by: Muhammad Huda Nugroho <mhudan21@gmail.com>
  rather than inheriting it, and the tag is correct.
 
  v1 applied cleanly to linux-next/HEAD (909ef7a9a30f) in the bot's baseline run.
- A v2 carrying only the Fixes: tag is prepared but deliberately NOT sent yet:
- respinning within days for a bot's nit risks a v3 once a human replies.]
+
+ v2, carrying the Fixes: tag above and nothing else, was SENT 2026-11-24 as
+ <20261124151615.SjIkx%mhudan21@gmail.com>. The bot re-reviewed it and reported
+ "No issues found"; apply_error is None and it applied to linux-next/HEAD
+ (3191063649db). Verified from the archive's own copy of the message rather than
+ inferred from that verdict: the Fixes: line, the trailers, the changelog and
+ all 26 tab-bearing diff lines arrived intact.
+
+ Still no human reviewer on either version. The open question is unchanged and
+ is not something a Fixes: tag answers - whether the tegra precedent
+ (an equivalent unwind fix declined in August 2026) gets applied to this one.]
 ---
 --- a/drivers/pci/controller/dwc/pcie-qcom.c
 +++ b/drivers/pci/controller/dwc/pcie-qcom.c
