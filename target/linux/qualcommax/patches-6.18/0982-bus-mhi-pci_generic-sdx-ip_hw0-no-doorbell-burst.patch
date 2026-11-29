@@ -51,6 +51,26 @@ burst; the cost was not measured here.
 
 Signed-off-by: Muhammad Huda Nugroho <mhudan21@gmail.com>
 
+[HW 2026-11-29, the experiment this patch was written for was RUN. An image with
+ this patch and WITHOUT 0974 (and without 0981, whose first hunk sits inside the
+ code 0974 adds, so it cannot apply alone) pulled 6 x 108 MB = 648 MB of
+ sustained downlink: every fetch rc=0, every 10 s sample between 11 and 50 MB,
+ max_freeze_run 0 s, rx_err/rx_drop/rx_fifo all 0, loadavg 0.10, no kernel
+ complaint. Module md5s on the board matched this build, so the running kernel
+ was this configuration and not the previous image's.
+
+ What that establishes: 0974 is NOT REQUIRED for this load. It does NOT
+ establish that this patch is what carried it - 0973 (the 512-descriptor ring)
+ was present throughout, and the original stall was observed with 128
+ descriptors AND the lazy refill. The variant that would separate them is
+ 0973 alone, with neither 0974 nor this patch, under the same load; until that
+ runs, "NOBRST fixes it" is unproven and this patch should not be described as
+ the fix.
+
+ Also measured, since it bears on the doorbell cost: QMAP aggregation ran at
+ 12.7 rmnet packets per MHI transfer (51546 vs 656846), so a doorbell per
+ transfer is a doorbell per ~13 packets, not per packet.]
+
 [The two hardware channels are the only change in intent; the rest of the diff
  is a MOVE. MHI_CHANNEL_CONFIG_HW_NOBRST comes from the tree's own
  generic/pending-6.18/936 (Steve Meek's RM500Q-AE patch, carried here already),
