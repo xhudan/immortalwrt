@@ -292,33 +292,60 @@ bites at ~1.5 s -- a hardware property of the supervisor chip, not a software
 setting; `hw_margin_ms` only controls how often the kernel feeds it -- any such
 stall becomes a silent board reset.
 
-### The actual fix, and when it can be taken
+### The actual fix — upstream's, and what this tree now carries
 
-Upstream's **outbound (ECAM) blocker** for `pcie-qcom`: on the link-down
-interrupt the driver enables `ECAM_BLOCKER_EN` in `PARF_SYS_CTRL` over the whole
-PCIe address space, so the hardware terminates these accesses locally instead of
-letting them hang. It covers IP revisions 2.3.3, 2.7.0 and **2.9.0, which is
-this board**.
+Upstream's **outbound blocker** for `pcie-qcom`: on the link-down interrupt the
+driver sets `OUTBOUND_BLOCKER_EN` (bit 26 of `PARF_SYS_CTRL`) over the whole PCIe
+address space, so the hardware terminates these accesses locally instead of
+letting them hang. The range registers (`PARF_BLOCK_SLV_AXI_*`, `PARF_ECAM_BASE`)
+are programmed once per host init, leaving the interrupt path a single register
+write. It is installed from the `post_init` hooks of IP revisions 2.3.3, 2.7.0 and
+**2.9.0, which is this board** — `qcom,pcie-ipq5018` maps to `cfg_2_9_0_ipq5018`,
+and `ipq5018.dtsi` already declares the `global` interrupt the arming depends on.
 
-It is **not in any released kernel**: absent from v6.18 and v6.19, present only
-in mainline master, so v6.20 at the earliest. It cannot be backported alone --
-it needs the global-interrupt handler, `INT_ALL_LINK_DOWN` and
-`pci_host_handle_link_down()` (a PCI core addition), none of which 6.18 has; a
-dry run leaves 2 of 12 hunks failing and several others applying with fuzz. And
-bumping this tree's kernel for it is not sensible either: 544 patches would have
-to be forward-ported (176 generic backport, 201 pending, 67 hack, 100
-qualcommax) to reach a release that still does not contain the blocker.
+**Release status, checked 2026-11-29** (mainline was 7.4-rc4; the earlier note here
+said "v6.20 at the earliest", written before the series had landed anywhere):
 
-**When the kernel here reaches >= 6.20, in this order and separately:**
+| piece | mainline commit | first release |
+|---|---|---|
+| `PCI/ERR`: `pci_host_bridge::reset_root_port()` | `3fc686d550f6` | v7.3 |
+| `PCI: host-common`: `pci_host_handle_link_down()` | `4c99bace4f4e` | v7.3 |
+| `PCI: qcom`: implement it, drive it from the global IRQ | `4d88cb82a6d9` | v7.3 |
+| `PCI: qcom`: the outbound blocker | `967a73293ae5` | v7.4 |
+| `PCI: qcom`: ignore `-ENODEV` after the reset | `bea2ff3b9de1` | v7.4 |
 
-1. take the outbound blocker;
-2. **keep `pci=noaer`** -- the blocker is best-effort by its author's own
-   account, with a race window between link-down and activation, and on this
-   board a stall in that window is a reboot rather than a logged error. The two
-   are complementary: the blocker catches accesses that happen, `noaer` removes
-   one source of them;
-3. only then re-evaluate the 17cb:0308 reset quirk, which may well be safe once
+This tree is on 6.18.60 and carries all five as **patches 0983–0987**, backported
+rather than waiting for a kernel bump: the core touch points all exist in 6.18.60,
+and each adaptation is recorded in the patch it belongs to (0984 lands the new
+functions in a `pci-host-common.c` whose signatures differ; 0985 introduces the
+`PARF_INT_ALL_*` / `PARF_STATUS` / flush-bit definitions this version lacks
+entirely; 0986 drops one `#include` hunk that is already satisfied). They build;
+**none of this is hardware-tested**, so nothing below has been observed on the
+board.
+
+What the backport changes in behaviour, and why it needs its own flash: link-down
+recovery becomes **automatic**. Today a modem subsystem restart drops the link and
+nothing happens; with 0983–0987 the global IRQ arms the blocker, then
+`pci_host_handle_link_down()` runs `pcie_do_recovery()` and the Root Port reset
+(flush, `host_deinit`, `host_init`, `setup_rc`, link start, link wait).
+
+Order for the first board run, and it has not changed:
+
+1. the blocker is what makes the rest survivable — do not take 0985 without 0986;
+2. **keep the AER/PME suppression** (patch 0977, and the `pci=noaer` bootargs it
+   replaced): the blocker is best-effort by its author's own account, with a race
+   window between link-down and activation, and on this board a stall in that
+   window is a reboot rather than a logged error. The two are complementary;
+3. read back `PARF_SYS_CTRL` after a link-down and check bit 26 is set. Nothing
+   here has established that IPQ5018's PARF actually implements these registers —
+   mainline's gating says revision 2.9.0 does, which is not the same as having
+   read it on this silicon;
+4. only then re-evaluate the 17cb:0308 reset quirk, which may well be safe once
    post-reset MMIO is terminated rather than hanging.
+
+The local link-recovery hook (patch 0978) is the same mechanism arrived at
+independently and is **superseded** by `reset_root_port()`; it stays in the tree,
+default-off, only until the backported path has a verdict on hardware.
 
 ### Unvalidated follow-up — not a recovery procedure
 

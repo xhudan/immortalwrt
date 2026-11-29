@@ -1,0 +1,86 @@
+From 3fc686d550f6dba3f4fd53aec173b6dee15e7f98 Mon Sep 17 00:00:00 2001
+From: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
+Date: Wed, 29 Jul 2026 10:22:28 +0530
+Subject: [PATCH] PCI/ERR: Add support for resetting the Root Ports in a
+ platform-specific way
+
+Some host bridge devices require resetting the Root Ports in a platform
+specific way to recover them from error conditions such as Fatal AER
+errors, Link Down, etc. Introduce pci_host_bridge::reset_root_port()
+callback and call it from pcibios_reset_secondary_bus() if available. Also,
+save the Root Port config space before reset and restore it afterwards.
+
+The .reset_root_port() callback is responsible for resetting the given Root
+Port referenced by the 'pci_dev' pointer in a platform-specific way and
+bring it back to the working state if possible. If any error occurs during
+the reset operation, relevant errno should be returned.
+
+Signed-off-by: Manivannan Sadhasivam <manivannan.sadhasivam@linaro.org>
+Signed-off-by: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
+Signed-off-by: Bjorn Helgaas <bhelgaas@google.com>
+Tested-by: Brian Norris <briannorris@chromium.org>
+Tested-by: Krishna Chaitanya Chundru <krishna.chundru@oss.qualcomm.com>
+Tested-by: Richard Zhu <hongxing.zhu@nxp.com>
+Reviewed-by: Frank Li <Frank.Li@nxp.com>
+Link: https://patch.msgid.link/20260729-pci-port-reset-v9-2-53570b92064d@oss.qualcomm.com
+
+[Backport of mainline 3fc686d550f6, first released in v7.3. Applied here
+ unchanged - the three touch points all exist in 6.18.60 and the hunks landed
+ without fuzz. It is patch 1 of 3 of Mani's pci-port-reset-v9 series; 0984 and
+ 0985 are the other two, and 0986/0987 are the two later qcom fixes on top.
+
+ Why this is carried on a 6.18 board at all: this is the mechanism the AER-hang
+ work here has been reaching for. On IPQ5018 a CPU access to a downed PCIe link
+ never completes, so the modem's every subsystem restart is a potential silent
+ reboot (docs/qdm530/aer-hang.md), and the local answer so far has been to keep
+ the kernel away from that config space (0977) plus a bespoke recovery hook
+ (0978). Upstream's answer is this callback plus the Outbound blocker in 0986.
+
+ NOT HARDWARE-TESTED. The whole 0983-0987 stack is carried as the upstream
+ alternative to 0978, to be validated on the board before anything is dropped.]
+--- a/include/linux/pci.h
++++ b/include/linux/pci.h
+@@ -616,6 +616,7 @@
+ 	void (*release_fn)(struct pci_host_bridge *);
+ 	int (*enable_device)(struct pci_host_bridge *bridge, struct pci_dev *dev);
+ 	void (*disable_device)(struct pci_host_bridge *bridge, struct pci_dev *dev);
++	int (*reset_root_port)(struct pci_host_bridge *bridge, struct pci_dev *dev);
+ 	void		*release_data;
+ 	unsigned int	ignore_reset_delay:1;	/* For entire hierarchy */
+ 	unsigned int	no_ext_tags:1;		/* No Extended Tags */
+--- a/drivers/pci/pci.c
++++ b/drivers/pci/pci.c
+@@ -4812,6 +4812,19 @@
+ 
+ void __weak pcibios_reset_secondary_bus(struct pci_dev *dev)
+ {
++	struct pci_host_bridge *host = pci_find_host_bridge(dev->bus);
++	int ret;
++
++	if (pci_is_root_bus(dev->bus) && host->reset_root_port) {
++		ret = host->reset_root_port(host, dev);
++		if (ret)
++			pci_err(dev, "Failed to reset Root Port: %d\n", ret);
++		else
++			pci_restore_state(dev);
++
++		return;
++	}
++
+ 	pci_reset_secondary_bus(dev);
+ }
+ 
+--- a/drivers/pci/pcie/err.c
++++ b/drivers/pci/pcie/err.c
+@@ -256,11 +256,6 @@
+ 	}
+ 
+ 	if (status == PCI_ERS_RESULT_NEED_RESET) {
+-		/*
+-		 * TODO: Should call platform-specific
+-		 * functions to reset slot before calling
+-		 * drivers' slot_reset callbacks?
+-		 */
+ 		status = PCI_ERS_RESULT_RECOVERED;
+ 		pci_dbg(bridge, "broadcast slot_reset message\n");
+ 		pci_walk_bridge(bridge, report_slot_reset, &status);

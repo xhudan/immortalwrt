@@ -1,0 +1,40 @@
+From bea2ff3b9de1e32716bc517082b7e3c7330e2151 Mon Sep 17 00:00:00 2001
+From: Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>
+Date: Wed, 16 Sep 2026 14:37:49 +0200
+Subject: [PATCH] PCI: qcom: Ignore -ENODEV after Root Port reset
+
+Root Port recovery may race with a device hot-unplug. In that case,
+dw_pcie_wait_for_link() returns -ENODEV because no device is detected
+after the controller has been successfully reset.
+
+This is a valid outcome and should not cause Root Port recovery to
+fail. Ignore -ENODEV while continuing to propagate other link-training
+errors.
+
+Fixes: 4d88cb82a6d9 ("PCI: qcom: Implement .reset_root_port() and use for link down")
+Signed-off-by: Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>
+Signed-off-by: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
+Signed-off-by: Bjorn Helgaas <bhelgaas@google.com>
+Reviewed-by: Krishna Chaitanya Chundru <krishna.chundru@oss.qualcomm.com>
+Link: https://patch.msgid.link/20260916-topic-pcie_portrec_enodev-v1-1-5dc7bde39552@oss.qualcomm.com
+Assisted-by: LLM
+
+[Backport of mainline bea2ff3b9de1 (v7.4), applied unchanged on top of 0985.
+ It matters more here than the hot-unplug case it is written for: a modem that
+ drops its link and does not come back - which is what a wedged RG520N does on
+ this board - is exactly the "reset succeeded, no device" outcome, and without
+ this the recovery reports failure for a controller that was in fact reset.
+
+ NOT HARDWARE-TESTED.]
+--- a/drivers/pci/controller/dwc/pcie-qcom.c
++++ b/drivers/pci/controller/dwc/pcie-qcom.c
+@@ -1773,6 +1773,9 @@
+ 	qcom_pcie_start_link(pci);
+ 
+ 	ret = dw_pcie_wait_for_link(pci);
++	/* This linkdown might have been a hot-unplug */
++	if (ret == -ENODEV)
++		ret = 0;
+ 	if (ret)
+ 		return ret;
+ 

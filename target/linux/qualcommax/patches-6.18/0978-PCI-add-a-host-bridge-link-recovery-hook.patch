@@ -120,6 +120,25 @@ system PM or externally initiated reset races. Keep it off in normal service.
 The opt-in does not make those operations safe while an endpoint is parked.
 
 Signed-off-by: Muhammad Huda Nugroho <mhudan21@gmail.com>
+
+[SUPERSEDED UPSTREAM, 2026-11-29. Mainline grew the same mechanism under a
+ different name while this sat here: pci_host_bridge::reset_root_port() plus
+ pci_host_handle_link_down(), driven from the qcom global IRQ's link-down event
+ (3fc686d550f6 + 4c99bace4f4e + 4d88cb82a6d9, v7.3), with the hardware Outbound
+ blocker making it survivable on an IP where a CPU access to a downed link never
+ completes (967a73293ae5, v7.4). All five are carried here as 0983-0987.
+
+ Consequences for this patch: do NOT send it upstream - the API question it was
+ asking has been answered by the maintainers of that code. It stays in the tree
+ only until the backported path is tried on the board, because it is default-off
+ (the sysfs write needs experimental_host_recovery=1) and because its single
+ hardware run did NOT retrain the modem ("relink: no link after 30000 ms"), so
+ there is nothing here to lose and nothing yet to say the native path does
+ better. Drop it once 0983-0987 has a verdict on hardware.
+
+ The two paths can both re-init the controller, so they must not run at once.
+ Reaching this one needs a deliberate module parameter plus a deliberate sysfs
+ write, which is the only thing keeping them apart today - not a lock.]
 ---
 diff --git a/include/linux/pci.h b/include/linux/pci.h
 index 7e3459b..51badc9 100644
