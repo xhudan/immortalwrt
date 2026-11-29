@@ -19,13 +19,24 @@ mhi_mv3x), and the other seven - including every Telit profile - use 128. 128 is
 the norm in this file, not the exception. An earlier version of this message
 claimed the Telit profiles were already at 512; that was simply wrong.
 
-Two limits on the evidence. The hardware test that cleared the stall ran this
-together with the in-line refill change, so it measures the PAIR; this patch
-alone has not been shown to be sufficient or necessary. And modem_qcom_v1 is a
-SHARED profile - every modem matched to it gets the larger rings, not just the
-RG520N-EB this was measured on - so the justification has to be the generic
-one above (vendor driver and other mainline SDX6x profiles already use 512),
-not the single board.
+On the evidence. An earlier version of this message said the hardware test
+measured this patch only as a PAIR with an in-line refill change, and that this
+one alone had not been shown to be sufficient. That is no longer the case:
+2026-11-29, this patch ALONE - stock mhi_net, doorbell burst mode left enabled -
+carried 648 MB of sustained downlink on the RG520N-EB, 450,768 rmnet packets at
+~2.0 k packets/s, with no 10 s sample below 17 MB, rx_err/rx_drop/rx_fifo all
+zero and loadavg 0.24. The stall this was written for used to wedge at 30-43 k
+packets, so that is an order of magnitude past it. The in-line refill patch was
+dropped from this tree on the strength of that run.
+
+The limit that remains is rate, and it applies equally to the original run: both
+saw ~25-35 Mbps. A link several times faster could drain even a 512-descriptor
+ring inside one worker delay, and nothing here has tested that regime.
+
+modem_qcom_v1 is also a SHARED profile - every modem matched to it gets the
+larger rings, not just the RG520N-EB this was measured on - so the justification
+has to be the generic one above (vendor driver and other mainline SDX6x profiles
+already use 512), not the single board.
 
 Signed-off-by: Muhammad Huda Nugroho <mhudan21@gmail.com>
 ---
