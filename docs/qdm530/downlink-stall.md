@@ -155,6 +155,43 @@ Built on kernel 6.18.54 + wwand 1.7.0_pre7, flashed, heavy sustained download:
 - Followed by a **6-hour soak / endurance run** (sustained + idle→burst): stable, no
   stall.
 
+## 2026-11-29: the ring alone was enough — 0974 and 0982 dropped
+
+Three images were run on the board on the same SIM and cell, same load script (6
+sequential 103 MiB fetches from one host, RX sampled every 10 s, each fetch's exit
+code recorded so a refused download can never be read as a stall — it was, twice,
+before the harness was fixed):
+
+| image | patches on `mhi_net` / IP_HW0 | result |
+|---|---|---|
+| A | ring 512 + in-line refill (`0973`+`0974`+`0981`) | 197 MB, 0 freeze |
+| B | ring 512 + burst mode OFF, stock refill (`0973`+`0982`) | 648 MB, `max_freeze_run=0s` |
+| C | **ring 512 only** (`0973`), stock refill, burst mode on | **648 MB, `max_freeze_run=0s`** |
+
+Image C is the one that settles it. `rx_err`/`rx_drop`/`rx_fifo` all 0, loadavg 0.24,
+ping unaffected after, and **450,768 rmnet packets** in the run — an order of magnitude
+past the 30–43 k packets where this used to wedge, at ~2.0 k packets/s against the
+~2.4 k packets/s of the original 733,879-packet validation above. The two runs are
+therefore comparable in rate, not a light test versus a heavy one.
+
+So the in-line refill is **not required** on this board, and neither is disabling
+doorbell burst mode. `0974`, `0981` (its hunk only applies on top of `0974`) and `0982`
+were removed from the series; the fix is the two-line ring change in `0973`.
+
+What this does NOT say: that `0974` is wrong, or that the refill latency it removes is
+imaginary — the original wedge was real and the mechanism in it is sound. It says the
+512-descriptor ring absorbs the worker's scheduling latency at the rates this board has
+ever been measured at (~25–35 Mbps on both occasions). A link that delivered several
+times that could drain the deeper ring inside one worker delay too; nothing here has
+tested that regime, and neither did the original run. If a faster cell ever becomes
+available, this is the measurement to repeat — `0974` is recoverable from git history.
+
+Both run and verified on burst mode enabled (`MHI_DB_BRST_ENABLE` +
+`doorbell_mode_switch`), with QMAP aggregation at ~13 rmnet packets per MHI transfer.
+The doorbell-mode wedge an upstream report describes for the RM500Q-AE (carried in this
+tree as `generic/pending-6.18/936`) was therefore never reproduced here, and `0982` was
+retired as an experiment that answered its question: not this board's problem.
+
 ## Scope / upstreaming notes
 
 - `0974` lives under `target/linux/qualcommax/patches-6.18/`, so it only affects this
