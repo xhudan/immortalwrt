@@ -466,6 +466,7 @@ define Device/unbranded_qdm530
 		wwand-qmi \
 		wwand-mbim \
 		wwand-mhi \
+		wwand-qrtr \
 		luci-proto-wwand \
 		luci-app-wwand
 endef
