@@ -194,17 +194,26 @@ retired as an experiment that answered its question: not this board's problem.
 
 ## Scope / upstreaming notes
 
-- `0974` lives under `target/linux/qualcommax/patches-6.18/`, so it only affects this
-  target's MHI modems (effectively this board). It is a general improvement and a good
-  upstream candidate for `drivers/net/mhi_net.c`.
+- `0974` is no longer in the tree (dropped 2026-11-29, above); while it was, it lived
+  under `target/linux/qualcommax/patches-6.18/`, so it only affected this target's MHI
+  modems. The mechanism it removes is real, and `drivers/net/mhi_net.c` is still where it
+  would belong if a faster link ever reproduces the stall above a 512-descriptor ring.
 - `0973` edits the shared `modem_qcom_v1` channel config, which the sdx55m/sdx24 profiles
   in `pci_generic.c` use as well. Building only this board does **not** limit the patch's
   scope — it is a target patch, so every build of this target carries it, and any modem
   falling through to that shared profile gets the larger ring. That has not caused trouble
   (512 matches the vendor's own `NUM_MHI_IPA_IN/OUT_RING_ELEMENTS` and mainline's other
-  SDX6x profiles), but "only one board is built here" is not the reason. For an upstream
-  submission, give the RG520N/QDM530 its own `mhi_pci_dev_info` + config rather than
-  changing the shared one.
+  SDX6x profiles), but "only one board is built here" is not the reason.
+- **Upstream took the shared change.** `0973` was sent on 2026-11-29 and applied by
+  Manivannan Sadhasivam on 2026-12-03 as commit
+  `cc3a63ee69b35a0d81bad731c56557c083403856` in the MHI tree (accepted and in
+  linux-next), so it is v7.5 material. The advice that used to stand here - give the
+  RG520N/QDM530 its own `mhi_pci_dev_info` rather than touch the shared profile - is
+  superseded by that: the submission disclosed that `mhi_qcom_sdx24/55/65/75_info` all
+  share the table and that every modem behind them gets the deeper ring, and it was
+  taken on that basis. It carries no `Fixes:` tag and no `Cc: stable`, so it will not
+  reach 6.18.y on its own; the local patch stays until this target moves to a kernel
+  that has it.
 
 See `pcie1-modem-combo-phy.md` for how the modem is brought up on PCIe1/MHI in the
 first place, and `README.md` for the port status table.

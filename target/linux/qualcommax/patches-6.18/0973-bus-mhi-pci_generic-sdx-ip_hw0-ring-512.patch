@@ -1,44 +1,87 @@
+From cc3a63ee69b35a0d81bad731c56557c083403856 Mon Sep 17 00:00:00 2001
 From: Muhammad Huda Nugroho <mhudan21@gmail.com>
-Subject: [PATCH] bus: mhi: pci_generic: enlarge IP_HW0 HW channel rings to 512
+Date: Sun, 29 Nov 2026 17:52:39 +0700
+Subject: [PATCH] bus: mhi: host: pci_generic: Enlarge the generic Qualcomm
+ IP_HW0 rings to 512
 
-The generic modem_qcom_v1 config gives the hardware-accelerated IP_HW0 UL/DL
-channels only 128 ring descriptors. On the Quectel RG520N-EB (SDX6x) over a
-busy IPQ5018 this is too shallow: under sustained downlink the DL ring drains
-below the refill threshold and empties before the host can refill it, and the
-modem's hardware DL (IPA) engine then deadlocks on descriptor starvation and
-stops forever until a modem reset (rx frozen, tx ok, link up).
+modem_qcom_v1_mhi_channels gives the hardware-accelerated IP_HW0 UL/DL
+channels 128 ring descriptors. On a Quectel RG520N-EB (SDX6x) behind a
+dual-core Cortex-A53 (IPQ5018) that is too shallow: under sustained
+downlink the DL ring drains faster than mhi_net's delayed-work refill can
+replenish it, the ring runs empty, and the modem's hardware DL engine then
+stops for good - rx frozen, tx still flowing, link still up, and nothing
+short of a modem reset recovers it. It wedged after 30-43k packets, a few
+tens of MB.
 
-Qualcomm's own vendor pcie_mhi driver uses 512 (NUM_MHI_IPA_IN/OUT_RING_ELEMENTS).
-512 x 16-byte TRE = 8 KiB of ring, trivial DMA memory, 4x more headroom for the
-host to keep the ring fed. The dedicated HW DL event ring (2048) already
-satisfies the "event >= 2x channel" rule.
+Give the two channels 512 descriptors. 512 x 16-byte TRE is 8 KiB of ring
+per direction, and the deeper ring absorbs the refill latency: the same
+board now sustains 648 MB (450,768 rmnet packets at ~2.0k packets/s) with
+no stall, no rx error and no drop, where it used to wedge an order of
+magnitude earlier. The dedicated HW DL event ring (2048 entries) already
+satisfies the "event ring >= 2x channel ring" rule.
 
-Do NOT read this as aligning with the rest of the file: counted in 6.18.60, only
-two of the ten profiles here use 512 for channel 100/101 (mhi_sierra_em919x and
-mhi_mv3x), and the other seven - including every Telit profile - use 128. 128 is
-the norm in this file, not the exception. An earlier version of this message
-claimed the Telit profiles were already at 512; that was simply wrong.
+512 is also what Qualcomm's own out-of-tree pcie_mhi driver uses
+(NUM_MHI_IPA_IN/OUT_RING_ELEMENTS), and what two profiles in this file,
+mhi_sierra_em919x and mhi_mv3x, already use for channels 100 and 101.
+
+Note that the table is shared: mhi_qcom_sdx24_info, mhi_qcom_sdx55_info,
+mhi_qcom_sdx65_info and mhi_qcom_sdx75_info all reference it, so every
+generic Qualcomm modem matched to one of them gets the larger rings, not
+just the RG520N-EB this was measured on. The cost is the extra 8 KiB of
+coherent DMA per direction and per channel.
+
+What has not been measured is a faster link: the testing above ran at
+25-35 Mbps, and a link several times quicker could drain even a
+512-descriptor ring within one worker delay.
+
+Signed-off-by: Muhammad Huda Nugroho <mhudan21@gmail.com>
+
+[Backport note, not part of the upstream commit message. Manivannan Sadhasivam
+ applied this on 2026-12-03 as commit cc3a63ee69b35a0d81bad731c56557c083403856
+ in the MHI tree; patchwork has it accepted there and in linux-next, so it is
+ v7.5 material. The message above is the submission verbatim
+ (<20261129175239.Kyoce%mhudan21@gmail.com>) - the applied commit's own trailer
+ set, which will carry at least the maintainer's Signed-off-by and a Link:, has
+ NOT been fetched, because git.kernel.org and lore are unreachable from this
+ machine. So do not read the trailers above as a transcription of the upstream
+ commit.
+
+ It was sent WITHOUT a Fixes: tag and without Cc: stable, so it will not be
+ picked up into 6.18.y by itself. Keep this patch until the target moves to a
+ kernel that already carries it, or until someone asks for a stable backport.]
+
+LOCAL commentary, not part of the upstream submission - the detail behind the
+numbers in it, kept because it is what this port's decisions were made on:
 
 On the evidence. An earlier version of this message said the hardware test
-measured this patch only as a PAIR with an in-line refill change, and that this
-one alone had not been shown to be sufficient. That is no longer the case:
-2026-11-29, this patch ALONE - stock mhi_net, doorbell burst mode left enabled -
+measured this change only as a PAIR with an in-line refill patch, and that the
+ring alone had not been shown to be sufficient. That stopped being true on
+2026-11-29: this patch ALONE - stock mhi_net, doorbell burst mode left enabled -
 carried 648 MB of sustained downlink on the RG520N-EB, 450,768 rmnet packets at
 ~2.0 k packets/s, with no 10 s sample below 17 MB, rx_err/rx_drop/rx_fifo all
 zero and loadavg 0.24. The stall this was written for used to wedge at 30-43 k
-packets, so that is an order of magnitude past it. The in-line refill patch was
-dropped from this tree on the strength of that run.
+packets, an order of magnitude earlier. The in-line refill patch (0974) and its
+teardown follow-up (0981) were dropped from this tree on the strength of that
+run; they are still in git history.
 
-The limit that remains is rate, and it applies equally to the original run: both
-saw ~25-35 Mbps. A link several times faster could drain even a 512-descriptor
-ring inside one worker delay, and nothing here has tested that regime.
+On the rest of the file. Do NOT read 512 as aligning with it: counted in
+6.18.60, only two of the ten profiles here use 512 for channels 100/101
+(mhi_sierra_em919x and mhi_mv3x) and the other seven - including every Telit
+profile - use 128. 128 is the norm here, not the exception. An earlier version
+of this message claimed the Telit profiles were already at 512; that was wrong.
 
-modem_qcom_v1 is also a SHARED profile - every modem matched to it gets the
-larger rings, not just the RG520N-EB this was measured on - so the justification
-has to be the generic one above (vendor driver and other mainline SDX6x profiles
-already use 512), not the single board.
-
-Signed-off-by: Muhammad Huda Nugroho <mhudan21@gmail.com>
+If the stall ever returns above a 512-descriptor ring, the next candidate is
+NOT the in-line refill. It is doorbell burst mode: Steve Meek's
+"bus: mhi: host: pci_generic: Disable doorbell burst mode for Quectel
+RM500Q-AE" (in linux-next, Fixes: f6985f512f82, already carried in this tree as
+generic/pending-6.18/936) reports the same signature -
+M0, uplink fine, DL event ring silent, only a reboot recovers - on another
+IPQ5018 board, and traces it to a lost doorbell-mode handshake rather than to
+ring depth: the last doorbell covered a single buffer, db_mode was already
+clear, the device never asked for doorbell mode again, and writing the channel
+101 doorbell by hand revived the downlink at once. His fix turns burst mode off
+for the two hardware channels of one device only; the same could be done for
+modem_qcom_v1 here.
 ---
 --- a/drivers/bus/mhi/host/pci_generic.c
 +++ b/drivers/bus/mhi/host/pci_generic.c
