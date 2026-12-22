@@ -32,12 +32,16 @@ pointer initialisation without supplying the replacement.
 
 Signed-off-by: Muhammad Huda Nugroho <mhudan21@gmail.com>
 
-Kernel 6.18.60 note: the publication fix this depends on is now in the baseline.
-Commit f94c9b68bb5f reached 6.18 stable, so spi-qpic-snand.c already carries
-`snandc->qspi->ecc = ecc_cfg;` and the local patch that added it (0970, formerly
-0955) is gone. This cleanup did NOT come with it - the redundant devm_kzalloc()
-and its assignment are still there - so this patch stays, now applying against
-the upstream publication rather than our own.
+Kernel 6.18.67 note: the publication fix this depends on is in the baseline, but
+it arrived LATER than an earlier version of this note claimed - that note said
+6.18.60 and was wrong, read off an already-patched build_dir rather than the
+pristine tarball, which carries `snandc->qspi->ecc = ecc_cfg;` only in
+qcom_spi_ecc_prepare_io_req_pipelined(). Mainline f94c9b68bb5f reached 6.18
+stable as fc00ea2413ee and shipped in 6.18.63, which is also where the bump
+dropped the tree's own backport of it (441-v7.4, added by "generic: backport
+spi-qpic-snand stale ECC pointer fix"). This cleanup did NOT come with it - the
+redundant devm_kzalloc() and its assignment are still there in 6.18.67 - so this
+patch stays, now applying against the upstream publication rather than our own.
 
 ---
 --- a/drivers/spi/spi-qpic-snand.c
