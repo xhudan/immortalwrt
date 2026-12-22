@@ -1,6 +1,6 @@
-From cc3a63ee69b35a0d81bad731c56557c083403856 Mon Sep 17 00:00:00 2001
+From 64c9db035277c424fdf8669e49c46c1225d8fd4a Mon Sep 17 00:00:00 2001
 From: Muhammad Huda Nugroho <mhudan21@gmail.com>
-Date: Sun, 29 Nov 2026 17:52:39 +0700
+Date: Mon, 30 Nov 2026 00:52:39 +0700
 Subject: [PATCH] bus: mhi: host: pci_generic: Enlarge the generic Qualcomm
  IP_HW0 rings to 512
 
@@ -24,27 +24,36 @@ satisfies the "event ring >= 2x channel ring" rule.
 (NUM_MHI_IPA_IN/OUT_RING_ELEMENTS), and what two profiles in this file,
 mhi_sierra_em919x and mhi_mv3x, already use for channels 100 and 101.
 
-Note that the table is shared: mhi_qcom_sdx24_info, mhi_qcom_sdx55_info,
-mhi_qcom_sdx65_info and mhi_qcom_sdx75_info all reference it, so every
-generic Qualcomm modem matched to one of them gets the larger rings, not
-just the RG520N-EB this was measured on. The cost is the extra 8 KiB of
-coherent DMA per direction and per channel.
+Note that the table is shared: mhi_qcom_sdx24_info, mhi_qcom_sdx35_info,
+mhi_qcom_sdx55_info, mhi_qcom_sdx65_info and mhi_qcom_sdx75_info all
+reference it, through modem_qcom_v1_mhiv_config and
+modem_qcom_v2_mhiv_config, so every generic Qualcomm modem matched to one
+of them gets the larger rings, not just the RG520N-EB this was measured
+on. The cost per channel is 384 extra descriptors: 6 KiB more coherent DMA
+for the TRE ring, plus 21 KiB more for the buf ring, which holds one
+struct mhi_buf_info per descriptor.
 
 What has not been measured is a faster link: the testing above ran at
 25-35 Mbps, and a link several times quicker could drain even a
 512-descriptor ring within one worker delay.
 
 Signed-off-by: Muhammad Huda Nugroho <mhudan21@gmail.com>
+[mani: list sdx35 as well and correct the ring memory cost]
+Signed-off-by: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
+Link: https://patch.msgid.link/20261129175239.Kyoce%mhudan21@gmail.com
 
-[Backport note, not part of the upstream commit message. Manivannan Sadhasivam
- applied this on 2026-12-03 as commit cc3a63ee69b35a0d81bad731c56557c083403856
- in the MHI tree; patchwork has it accepted there and in linux-next, so it is
- v7.5 material. The message above is the submission verbatim
- (<20261129175239.Kyoce%mhudan21@gmail.com>) - the applied commit's own trailer
- set, which will carry at least the maintainer's Signed-off-by and a Link:, has
- NOT been fetched, because git.kernel.org and lore are unreachable from this
- machine. So do not read the trailers above as a transcription of the upstream
- commit.
+[Backport note, not part of the upstream commit message. Everything above this
+ line - message body and trailer block both - is now the applied commit
+ verbatim, transcribed from Greg Kroah-Hartman's two "patch added" notices of
+ 2026-12-13. Manivannan Sadhasivam applied it in the MHI tree on 2026-12-03 as
+ cc3a63ee69b35a0d81bad731c56557c083403856, and it was then applied into
+ char-misc as 64c9db035277c424fdf8669e49c46c1225d8fd4a - the id in the From
+ line above - on both char-misc-testing and char-misc-next, so that is the
+ hash that will reach mainline. Mani's own edit to the message, marked by his
+ [mani: ...] line, added mhi_qcom_sdx35_info to the list of profiles sharing
+ the table, named the two mhiv_config structs that do the referencing, and
+ replaced the memory cost: the 8 KiB figure counted only the TRE ring and
+ missed the buf ring, where one struct mhi_buf_info per descriptor dominates.
 
  It was sent WITHOUT a Fixes: tag and without Cc: stable, so it will not be
  picked up into 6.18.y by itself. Keep this patch until the target moves to a
@@ -53,16 +62,39 @@ Signed-off-by: Muhammad Huda Nugroho <mhudan21@gmail.com>
 LOCAL commentary, not part of the upstream submission - the detail behind the
 numbers in it, kept because it is what this port's decisions were made on:
 
-On the evidence. An earlier version of this message said the hardware test
-measured this change only as a PAIR with an in-line refill patch, and that the
-ring alone had not been shown to be sufficient. That stopped being true on
-2026-11-29: this patch ALONE - stock mhi_net, doorbell burst mode left enabled -
-carried 648 MB of sustained downlink on the RG520N-EB, 450,768 rmnet packets at
-~2.0 k packets/s, with no 10 s sample below 17 MB, rx_err/rx_drop/rx_fifo all
-zero and loadavg 0.24. The stall this was written for used to wedge at 30-43 k
-packets, an order of magnitude earlier. The in-line refill patch (0974) and its
-teardown follow-up (0981) were dropped from this tree on the strength of that
-run; they are still in git history.
+On the evidence, and why it is now in doubt. The 2026-11-29 run this message
+rests on is real: this patch ALONE - stock mhi_net, doorbell burst mode left
+enabled - carried 648 MB of sustained downlink on the RG520N-EB, 450,768 rmnet
+packets at ~2.0 k packets/s, with no 10 s sample below 17 MB, rx_err/rx_drop/
+rx_fifo all zero and loadavg 0.24. The stall it was written for used to wedge
+at 30-43 k packets, an order of magnitude earlier, and 0974/0981 were dropped
+from this tree on the strength of that run.
+
+What that run does NOT establish, as the December measurements showed, is that
+the ring depth is what stopped the stall. The image built on 2026-12-06 to run
+Steve Meek's doorbell test put the rings BACK at 128 with burst mode still on -
+the configuration that used to wedge - and it did not wedge either. Across two
+days it carried roughly 65 GB of sustained single-stream downlink for four
+downlink freezes, every one of which cleared on its own in about 40 s: no hard
+wedge, and no modem reset needed at any point. Individual clean runs reached
+6.3 GB and 4.5M packets with no freeze at all, against an old wedge that used to
+appear within a few tens of MB. So the before/after in the message above spans
+more than this one-line change.
+
+What moved between the wedging era and now is still unidentified. Receive
+steering was the leading suspect, because the wedge-era runs and the recent ones
+differ there, and it does NOT account for it: rps_cpus=2 ran 2.7 GB and 1.5M
+packets clean, far past the old 30-43 k-packet wedge point, and rps_cpus=0 ran
+the rest. The modem firmware is not it either: ATI reported
+RG520NEBDFR03A04M4G on 2026-10-10, AT+QGMR had reported the same build
+(RG520NEBDFR03A04M4G_01.200.01.200) on 2026-09-03, and QMI reports
+RG520NEBDFR03A04M4G today - the same firmware on both sides of the behaviour
+change. An earlier version of this note said the October revision had never
+been recorded and the variable was lost; that was wrong, it was recorded three
+times. This was disclosed to the list on 2026-12-14 in reply to the patch, so
+the archive carries the correction whether or not the commit message is amended.
+Read 512 as a value that matches Qualcomm's own driver and the two profiles in
+this file that already use it, not as a fix with an isolated cause.
 
 On the rest of the file. Do NOT read 512 as aligning with it: counted in
 6.18.60, only two of the ten profiles here use 512 for channels 100/101
@@ -71,7 +103,8 @@ profile - use 128. 128 is the norm here, not the exception. An earlier version
 of this message claimed the Telit profiles were already at 512; that was wrong.
 
 If the stall ever returns above a 512-descriptor ring, the next candidate is
-NOT the in-line refill. It is doorbell burst mode: Steve Meek's
+NOT the in-line refill. Doorbell burst mode was the obvious one, and it has now
+been eliminated on this board. Steve Meek's
 "bus: mhi: host: pci_generic: Disable doorbell burst mode for Quectel
 RM500Q-AE" (in linux-next, Fixes: f6985f512f82, already carried in this tree as
 generic/pending-6.18/936) reports the same signature -
@@ -80,8 +113,45 @@ IPQ5018 board, and traces it to a lost doorbell-mode handshake rather than to
 ring depth: the last doorbell covered a single buffer, db_mode was already
 clear, the device never asked for doorbell mode again, and writing the channel
 101 doorbell by hand revived the downlink at once. His fix turns burst mode off
-for the two hardware channels of one device only; the same could be done for
-modem_qcom_v1 here.
+for the two hardware channels of one device only, and doing the same for
+modem_qcom_v1 here was considered and RULED OUT on 2026-12-14. Both probes he
+asked for were run at a stall on this board and both were negative: db covered
+wp on both hardware channels, the DL event ring was empty with its doorbell
+already holding that value, and neither the channel doorbell nor the event-ring
+doorbell written by hand restarted the downlink. The device stops, and recovers,
+on its own side. Steve agreed on that evidence that burst mode should not be
+turned off in modem_qcom_v1, the mechanism behind his fix being absent here, so
+the ring-128-with-burst-off control was retired rather than left outstanding:
+the lever it would have tested is not connected to this board's stall.
+
+Beware one trap if anyone repeats this. The first event-ring capture looked like
+a cure - the downlink returned 3 s after the write - but the write had landed
+~50 s into a freeze that self-clears at ~40 s. Poke early, and keep an untouched
+control arm.
+
+What the December captures point to instead is the modem's own side: ~40 s with
+nothing in dmesg, rings that are not short of anything, and a device that
+neither waits for a doorbell nor answers one. Confirming that needs data from
+inside the modem, which this board cannot currently supply - AT over DUN is dead
+(measured ~100% timeout since 2026-10-15), the WDS per-call packet counters are
+structurally zero on a QMAP/rmnet-offloaded datapath because IPA bypasses them,
+and the board's USB host is disabled because the single combo PCIe/USB3 PHY at
+0x7e000 belongs to pcie1 and the modem itself. DIAG over MHI
+(/dev/wwan0qcdm0) was the last instrument left, and it closed on 2026-12-22:
+the channel opens and the device ACKs the start - both DIAG channels go
+state 0x0 -> 0x2 with rings allocated - but a queued request is never
+consumed (UL wp +0x10, db covering it, rp pinned at base past 10 s) and
+nothing comes back. Frame correctness is not the question: MHI consumes the
+descriptor before anything parses DIAG.
+
+That is three channels with one signature - DUN UL, DIAG UL, and the hardware
+DL channel at a stall: all enabled on both sides, host descriptors queued,
+doorbell rung, device consuming none of them, while QMI over QRTR works
+throughout. The guess, unproven, is that the modem's own userspace bridges the
+non-QMI pipes to its USB side rather than to MHI (an AT bridge was found wired
+that way in October), so with USB host disabled nothing is attached to the far
+end. Confirming that needs a shell inside the modem, which needs USB, which
+needs the modem off pcie1.
 ---
 --- a/drivers/bus/mhi/host/pci_generic.c
 +++ b/drivers/bus/mhi/host/pci_generic.c
