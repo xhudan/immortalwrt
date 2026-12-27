@@ -21,6 +21,14 @@
 # What is here on top of the defaults:
 #
 #   luci*, uhttpd, rpcd*      the web UI
+#   kmod-ath, ATH_USER_REGD,  the ath regulatory options. ATH_USER_REGD and
+#   PACKAGE_ATH_DFS           PACKAGE_ATH_DFS depend on kmod-ath being
+#                             selected on its own - ath11k pulling it in as a
+#                             dependency is not enough, and make defconfig
+#                             silently drops them. Without DFS the 5 GHz
+#                             default (channel 36, HE160) breaks.
+#   https-dns-proxy,          DNS-over-HTTPS and Tailscale, with their LuCI
+#   tailscale                 apps.
 #   relayd, luci-proto-relay  bridged WiFi repeater ("relay" proto). The
 #                             board joins an upstream AP as a station and
 #                             rebroadcasts it, with clients landing in the
@@ -53,6 +61,7 @@
 CONFIG_TARGET_qualcommax=y
 CONFIG_TARGET_qualcommax_ipq50xx=y
 CONFIG_TARGET_qualcommax_ipq50xx_DEVICE_unbranded_qdm530=y
+CONFIG_ATH_USER_REGD=y
 # CONFIG_FEED_luci is not set
 # CONFIG_FEED_packages is not set
 CONFIG_LIBCURL_COOKIES=y
@@ -71,6 +80,7 @@ CONFIG_LIBCURL_UNIX_SOCKETS=y
 CONFIG_LIBCURL_ZLIB=y
 CONFIG_LIBNCURSES_TERMINFO=""
 CONFIG_LIBSODIUM_MINIMAL=y
+CONFIG_PACKAGE_ATH_DFS=y
 CONFIG_PACKAGE_bc=y
 CONFIG_PACKAGE_cgi-io=y
 CONFIG_PACKAGE_coreutils=y
@@ -78,6 +88,7 @@ CONFIG_PACKAGE_coreutils-stat=y
 CONFIG_PACKAGE_curl=y
 CONFIG_PACKAGE_ip-tiny=y
 CONFIG_PACKAGE_jq=y
+CONFIG_PACKAGE_kmod-ath=y
 CONFIG_PACKAGE_kmod-nf-conncount=y
 CONFIG_PACKAGE_kmod-usb-acm=y
 CONFIG_PACKAGE_kmod-usb-ehci=y
@@ -101,7 +112,9 @@ CONFIG_PACKAGE_libudev-zero=y
 CONFIG_PACKAGE_libusb-1.0=y
 CONFIG_PACKAGE_luci=y
 CONFIG_PACKAGE_luci-app-firewall=y
+CONFIG_PACKAGE_luci-app-https-dns-proxy=y
 CONFIG_PACKAGE_luci-app-package-manager=y
+CONFIG_PACKAGE_luci-app-tailscale-community=y
 CONFIG_PACKAGE_luci-base=y
 CONFIG_PACKAGE_luci-lib-uqr=y
 CONFIG_PACKAGE_luci-light=y
