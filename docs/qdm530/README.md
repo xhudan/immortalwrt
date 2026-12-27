@@ -27,7 +27,7 @@ write-ups for boards like the GL-B3000 and the Cudy P5.
 |---|---|
 | RAM | ~400 MiB usable (`MemTotal` ~411 MiB; boot log reserves 0x40000000–0x41000000 = 16 MiB) |
 | Flash | 1× SPI-NAND 128 MiB (GigaDevice F50D1G41LB, `0xc8 0x11`), SLC, 128 KiB erase, 2048 B page — same architecture as GL-B3000 |
-| Ethernet | 2 ports: **lan1** = IPQ5018 internal 1G GE PHY, **lan2** = Realtek RTL8221B 2.5G PHY (both LAN; this is a CPE, WAN is cellular) |
+| Ethernet | 2 ports: **lan1** = IPQ5018 internal 1G GE PHY, **lan2** = Realtek RTL8221B 2.5G PHY (both LAN by default; this is a CPE, WAN is cellular. Either port can be made an ethernet WAN instead, see `ethernet-wan.md`) |
 | Wi-Fi | Dual-band, no 6 GHz: 2.4 GHz IPQ5018 built-in + 5 GHz QCN9074 companion. Mainline `ath11k`. |
 | Modem | Quectel RG520N-EB (5G NR / LTE) on PCIe1/MHI (`17cb:0308`); USB host is disabled (the combo PCIe/USB3 PHY is committed to pcie1), so the USB AT/DIAG ports are unavailable |
 | GPIO/LED | AW9523B I2C expander @ `0x5b` on `78b7000.i2c`; drives the 4 front LEDs (three RGB, one green/blue) in constant-current mode via `leds-aw9523` (see `leds.md`) |
@@ -218,7 +218,9 @@ serial console (cable + DIY adapter routes), `boot-slots.md` for switching betwe
 ImmortalWrt and vendor A/B slots (`bootslot` / `/proc/boot_info`), `restore-vendor.md` for
 putting the vendor firmware back into one slot from an MTD backup, `leds.md` for the
 front-panel LED mapping and driver, `modem-modes.md` for reaching/tuning the modem (adb, AT,
-band lock, EP vs default mode), `bootloop-postmortem.md` for the watchdog debugging story,
+band lock, EP vs default mode), `ethernet-wan.md` for taking the internet in on lan1 or
+lan2 from an upstream router instead of the modem, `bootloop-postmortem.md` for the
+watchdog debugging story,
 `pcie1-modem-combo-phy.md` for the modem-over-PCIe bring-up (the PERST-polarity fix that
 made it train, the combo-PHY/USB3 mux caveat, and the QMI-over-QRTR WAN path),
 `downlink-stall.md` for the sustained-DL stall fix (MHI ring starvation → patches 0973/0974),
